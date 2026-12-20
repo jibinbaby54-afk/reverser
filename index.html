@@ -78,6 +78,10 @@ button.link{background:none;border:0;min-height:0;padding:0;text-decoration:unde
 .chips button.on{background:var(--gold);color:#2a1f05;border-color:transparent}
 .prog{grid-column:1/-1;height:6px;border-radius:9px;background:var(--soft);overflow:hidden}
 .prog i{display:block;height:100%;background:var(--gold);border-radius:9px;transition:width .4s}
+.setup ol{list-style:none;counter-reset:s;padding:0;margin:14px 0 0;display:grid;gap:10px}
+.setup li{counter-increment:s;display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:12px;align-items:start}
+.setup li::before{content:counter(s);grid-row:span 2;width:30px;height:30px;border-radius:50%;background:var(--leaf);color:#fff;display:grid;place-items:center;font:700 15px Outfit,sans-serif}
+.setup li span{color:var(--mut);font-size:15px}
 .final{text-align:center}
 .final .win{font:800 clamp(34px,8vw,48px)/1.1 Outfit,sans-serif;color:var(--lat);margin:6px 0 14px}
 .final .score{padding-top:0;margin:8px auto 18px;max-width:420px}
@@ -321,6 +325,14 @@ function scoreboard() {
   </div>`;
 }
 
+const SETUP = [
+  ['Game on laptops, call on phones.', 'This way the call never grabs the microphone the game needs. Safari or Chrome both work.'],
+  ['Allow the microphone.', 'The first time you record, your browser asks. Click Allow. If you blocked it, click the icon beside the address to change it.'],
+  ['Speaker: mute your phone until you send.', 'Your own recording plays out loud when you check it, so keep the call muted from recording until you hit Send. Then unmute.'],
+  ['Turn your phone volume down while recording.', "Muting only stops your mic. Your partner's voice from the phone speaker can still sneak into the laptop recording."],
+  ['Do a quick test first.', 'Each of you try one clip in "practise on your own" to check recording and playback work.'],
+  ['Open in Chrome or Safari, not inside WhatsApp.', "WhatsApp's built-in browser often blocks the microphone. On an iPhone, also switch the ringer off silent."]
+];
 const views = {
   lobby: () => `<section class="card">
       <h2>Play together, from anywhere</h2>
@@ -341,6 +353,19 @@ const views = {
       </div>
       <p class="small" style="margin-top:16px"><button class="link" data-act="solo">Or practise on your own first</button></p>
       <div class="status" id="status">${esc(S.status)}</div>
+    </section>
+    <section class="card setup">
+      <h2>Before you play</h2>
+      <p class="mut">The best setup: play the game on your laptops, and stay on a call on your phones.</p>
+      <ol>
+        ${SETUP.map(([t, d]) => `<li><b>${t}</b><span>${d}</span></li>`).join('')}
+      </ol>
+      <h3>Each turn</h3>
+      <div class="steps">
+        <div><b>Speaker</b>Mute your phone, record, check it, send. Then unmute.</div>
+        <div><b>Guesser</b>Play the backwards clip, record your copy, play it flipped back, say your guess on the call.</div>
+        <div><b>Speaker</b>Play their flipped-back copy and tap Got it, Close or Nope.</div>
+      </div>
     </section>`,
   waiting: () => {
     const link = location.origin + location.pathname + '?room=' + S.code;
