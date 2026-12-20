@@ -73,6 +73,15 @@ input[type=text]{font:16px 'Plus Jakarta Sans',sans-serif;width:100%;min-height:
 a{color:inherit}
 .small{font-size:13px}
 button.link{background:none;border:0;min-height:0;padding:0;text-decoration:underline;font-weight:500;color:var(--mut);box-shadow:none}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.chips button{min-height:40px;padding:6px 16px}
+.chips button.on{background:var(--gold);color:#2a1f05;border-color:transparent}
+.prog{grid-column:1/-1;height:6px;border-radius:9px;background:var(--soft);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--gold);border-radius:9px;transition:width .4s}
+.final{text-align:center}
+.final .win{font:800 clamp(34px,8vw,48px)/1.1 Outfit,sans-serif;color:var(--lat);margin:6px 0 14px}
+.final .score{padding-top:0;margin:8px auto 18px;max-width:420px}
+.final .row{justify-content:center}
 footer{text-align:center;color:var(--mut);font-size:13px;padding:0 16px 14px}
 </style>
 </head>
@@ -111,7 +120,7 @@ const params = new URLSearchParams(location.search);
 const S = {
   view: 'lobby', name: saved.name || '', joinCode: (params.get('room') || '').toUpperCase(),
   solo: false, host: false, code: '', peer: null, conn: null,
-  me: 0, them: 0, themName: 'Partner', iSpeak: true, round: 1,
+  me: 0, them: 0, themName: 'Partner', iSpeak: true, round: 1, rounds: 5,
   phase: '', verdict: null, status: ''
 };
 const clips = {};
@@ -238,7 +247,7 @@ function wire(c) {
   S.conn = c;
   c.on('open', () => {
     setStatus('');
-    if (S.host) send({ t: 'hello', name: S.name, me: S.them, them: S.me, round: S.round, youSpeak: !S.iSpeak });
+    if (S.host) send({ t: 'hello', name: S.name, me: S.them, them: S.me, round: S.round, rounds: S.rounds, youSpeak: !S.iSpeak, over: S.view === 'final' });
     else send({ t: 'hello', name: S.name });
   });
   c.on('data', onMsg);
@@ -250,13 +259,15 @@ const send = m => S.conn?.open && S.conn.send(m);
 function onMsg(m) {
   if (m.t === 'hello') {
     S.themName = m.name || 'Partner';
-    if (!S.host) { S.me = m.me; S.them = m.them; S.round = m.round; S.iSpeak = m.youSpeak; }
+    if (!S.host) { S.me = m.me; S.them = m.them; S.round = m.round; S.rounds = m.rounds || 5; S.iSpeak = m.youSpeak; if (m.over) { S.view = 'final'; render(); return; } }
+    if (S.view === 'final') { render(); return; }
     startRound(); return;
   }
   if (m.t === 'clip') { clips.reversed = fromPCM(m.pcm); S.phase = 'listen'; render(); return; }
   if (m.t === 'copy') { S.phase = 'judge'; setClip('attempt', fromPCM(m.pcm)); return; }
   if (m.t === 'reveal') { S.verdict = PTS[m.v] ? m.v : 'nope'; S.me += PTS[S.verdict][0]; S.phase = 'reveal'; setClip('original', fromPCM(m.pcm)); return; }
   if (m.t === 'next') nextRound(false);
+  if (m.t === 'rematch') rematch();
 }
 
 /* ---------- game flow ---------- */
@@ -267,8 +278,14 @@ function startRound() {
 }
 function nextRound(tell) {
   if (tell) send({ t: 'next' });
+  if (lastTurn()) { stopPlay(); S.view = 'final'; render(); return; }
   if (!S.solo) S.iSpeak = !S.iSpeak;
   S.round++; startRound();
+}
+const lastTurn = () => !S.solo && S.round >= S.rounds * 2;
+function rematch() {
+  S.iSpeak = S.me === S.them ? S.host : S.me < S.them; // loser speaks first
+  S.me = S.them = 0; S.round = 1; startRound();
 }
 function sendClip() {
   stopPlay();
@@ -298,8 +315,9 @@ const setStatus = s => { S.status = s; const el = document.getElementById('statu
 function scoreboard() {
   return `<div class="card score">
     <div><div class="who">${esc(S.name || 'You')}</div><div class="n">${S.me}</div></div>
-    <div class="mut">Round ${S.round}</div>
+    <div class="mut">Round ${S.solo ? S.round : `${Math.ceil(S.round / 2)} of ${S.rounds}`}</div>
     <div>${S.solo ? '<div class="who">Solo practice</div>' : `<div class="who">${esc(S.themName)}</div><div class="n">${S.them}</div>`}</div>
+    ${S.solo ? '' : `<div class="prog" title="Match progress"><i style="width:${(S.round - 1) / (S.rounds * 2) * 100}%"></i></div>`}
   </div>`;
 }
 
@@ -316,7 +334,9 @@ const views = {
       <h3>Your name</h3>
       <input type="text" id="name" maxlength="24" placeholder="Your name" value="${esc(S.name)}">
       <div class="grid" style="margin-top:16px">
-        <div><h3>Start a room</h3><p class="mut small">You'll get a code and a link to send.</p><button class="go" data-act="host">Create room</button></div>
+        <div><h3>Start a room</h3><p class="mut small">How many rounds? Each round you both get one turn to speak.</p>
+          <div class="chips">${[3, 5, 10].map(n => `<button data-act="len" data-k="${n}" class="${S.rounds === n ? 'on' : ''}" aria-pressed="${S.rounds === n}">${n} rounds</button>`).join('')}</div>
+          <button class="go" data-act="host">Create room</button></div>
         <div><h3>Join a room</h3><div class="row"><input type="text" id="join" maxlength="5" placeholder="CODE" value="${esc(S.joinCode)}" style="text-transform:uppercase"><button class="alt" data-act="join">Join</button></div></div>
       </div>
       <p class="small" style="margin-top:16px"><button class="link" data-act="solo">Or practise on your own first</button></p>
@@ -328,11 +348,27 @@ const views = {
       <p>Send this link (or just the code) to your partner:</p>
       <div class="code">${esc(S.code)}</div>
       <div class="row"><input type="text" readonly value="${esc(link)}" id="link"><button class="go" data-act="copy">Copy link</button></div>
+      <p class="mut small">Match: ${S.rounds} rounds, each of you speaks ${S.rounds} times.</p>
       <p class="mut dots" style="margin-top:14px">Waiting for them to join</p>
       <p class="small mut">Keep this tab open. The game starts as soon as they're in.</p>
       <div class="status" id="status">${esc(S.status)}</div></section>`;
   },
   joining: () => `<section class="card"><h2>Joining ${esc(S.code)}</h2><p class="mut dots">Connecting</p><div class="status" id="status">${esc(S.status)}</div></section>`,
+  final: () => {
+    const win = S.me === S.them ? "It's a tie!" : `${esc(S.me > S.them ? (S.name || 'You') : S.themName)} wins!`;
+    return `<section class="card final">
+      <p class="mut">Match over · ${S.rounds} rounds</p>
+      <div class="win">${win}</div>
+      <div class="score">
+        <div><div class="who">${esc(S.name || 'You')}</div><div class="n">${S.me}</div></div>
+        <div class="mut">vs</div>
+        <div><div class="who">${esc(S.themName)}</div><div class="n">${S.them}</div></div>
+      </div>
+      <p class="mut">${S.me === S.them ? 'Evenly matched. Go again?' : 'Loser picks the first phrase of the rematch.'}</p>
+      <div class="row"><button class="go" data-act="rematch">Rematch</button></div>
+      <div class="status" id="status">${esc(S.status)}</div>
+    </section>`;
+  },
   game: () => scoreboard() + `<section class="card">${phases[S.phase]()}<div class="status" id="status">${esc(S.status)}</div></section>`
 };
 
@@ -365,7 +401,7 @@ const phases = {
     ${verdictUI()}
     <h3>Play it all back</h3>
     ${clipUI('original', 'Original')}${clipUI('reversed', 'Backwards')}${clipUI('attempt', 'The copy')}${clipUI('attemptRev', 'Copy, flipped back')}
-    <div class="row" style="margin-top:16px"><button class="go" data-act="next">${S.solo ? 'Another one' : (S.iSpeak ? `${esc(S.themName)}'s turn to speak →` : 'My turn to speak →')}</button></div>`
+    <div class="row" style="margin-top:16px"><button class="go" data-act="next">${S.solo ? 'Another one' : lastTurn() ? 'See who won →' : (S.iSpeak ? `${esc(S.themName)}'s turn to speak →` : 'My turn to speak →')}</button></div>`
 };
 
 function render() {
@@ -399,6 +435,8 @@ function act(a, k) {
   if (a === 'done') sendCopy();
   if (a === 'v') judge(k);
   if (a === 'next') nextRound(true);
+  if (a === 'len') { S.rounds = +k; render(); }
+  if (a === 'rematch') { send({ t: 'rematch' }); rematch(); }
 }
 fileIn.addEventListener('change', () => { const f = fileIn.files[0]; if (f && pickKey) blobToClip(pickKey, f); });
 addEventListener('resize', drawAll);
