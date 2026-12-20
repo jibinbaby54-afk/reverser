@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Backwords</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffc43d,#22180a);--card:light-dark(#fffaf0,#33260f);--ink:light-dark(#1b1b1b,#fff3dc);--mut:light-dark(#5b5345,#d6c4a2);--acc:#ff4f3a;--sup:light-dark(#137a7a,#4cc9c0);--line:light-dark(#1b1b1b,#fff3dc)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+header{max-width:860px;margin:0 auto;padding:28px 16px 8px;display:flex;align-items:end;gap:16px;flex-wrap:wrap}
+h1{font:52px/1.05 'Bowlby One',Impact,sans-serif;margin:0;letter-spacing:.5px}
+h1 span{display:inline-block;transform:scaleX(-1)}
+header p{margin:0 0 6px;color:var(--mut)}
+main{max-width:860px;margin:0 auto;padding:8px 16px 48px}
+.card{background:var(--card);border:3px solid var(--line);border-radius:18px;padding:22px;box-shadow:6px 6px 0 var(--line);margin-top:18px}
+h2{font:28px/1.1 'Bowlby One',Impact,sans-serif;margin:0 0 10px}
+h3{margin:18px 0 6px;font-size:17px}
+p{margin:6px 0}
+.mut{color:var(--mut)}
+button,.btn{font:700 16px Rubik,sans-serif;min-height:46px;padding:10px 20px;border-radius:999px;border:3px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);color:#fff;border-color:var(--line)}
+button.alt{background:var(--sup);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid var(--sup);outline-offset:2px}
+input[type=text]{font:16px Rubik,sans-serif;width:100%;min-height:46px;padding:10px 14px;border:3px solid var(--line);border-radius:12px;background:light-dark(#fff,#1d150a);color:var(--ink)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.row input{flex:1 1 200px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:16px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;margin-top:14px}
+.steps div{border:2px dashed var(--line);border-radius:14px;padding:12px}
+.steps b{display:block;font-family:'Bowlby One',sans-serif;font-size:18px;color:var(--acc)}
+.score{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center}
+.score .n{font:36px/1 'Bowlby One',sans-serif}
+.score .who{font-weight:700;overflow-wrap:anywhere}
+.code{font:44px/1 'Bowlby One',sans-serif;letter-spacing:6px;color:var(--acc)}
+.clip{display:flex;gap:10px;align-items:center;border:2px solid var(--line);border-radius:14px;padding:8px;margin:8px 0;background:light-dark(#fff,#1d150a)}
+.clip button{flex:none;width:48px;height:48px;padding:0;font-size:18px}
+.clip canvas{flex:1;height:56px;width:100%;display:block}
+.clip .lbl{font-size:13px;color:var(--mut);flex:none;max-width:30%}
+.rec{background:var(--acc);color:#fff}
+.rec.on{animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 10px rgba(255,79,58,.25)}}
+@media(prefers-reduced-motion:reduce){.rec.on{animation:none}}
+.status{margin-top:14px;padding:10px 14px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:500}
+.status:empty{display:none}
+.big{font-size:22px;font-weight:700;overflow-wrap:anywhere}
+.pct{font:64px/1 'Bowlby One',sans-serif;color:var(--acc)}
+.dots::after{content:'';animation:d 1.5s steps(4) infinite}
+@keyframes d{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+a{color:inherit}
+.small{font-size:13px}
+.link{background:none;border:0;min-height:0;padding:0;text-decoration:underline;font-weight:500;color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Back<span>words</span></h1>
+  <p>Say it. Flip it. Copy it. Flip it back. Guess it.</p>
+</header>
+<main id="app"></main>
+<input type="file" id="file" accept="audio/*" hidden>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const app = document.getElementById('app');
+const fileIn = document.getElementById('file');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RATE = 16000, MAXSEC = 15;
+let saved = {}; try { saved = JSON.parse(localStorage.getItem('backwords') || '{}'); } catch {}
+const params = new URLSearchParams(location.search);
+
+const S = {
+  view: 'lobby', name: saved.name || '', joinCode: (params.get('room') || '').toUpperCase(),
+  solo: false, host: false, code: '', peer: null, conn: null,
+  me: 0, them: 0, themName: 'Partner', iSpeak: true, round: 1,
+  phase: '', verdict: null, status: ''
+};
+const clips = {};
+let rec = null, ctx = null, playing = null, pickKey = null;
+const ac = () => ctx || (ctx = new (window.AudioContext || window.webkitAudioContext)());
+
+/* ---------- audio ---------- */
+async function toMono(buf) {
+  const len = Math.max(1, Math.ceil(buf.duration * RATE));
+  const off = new OfflineAudioContext(1, len, RATE);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start();
+  return (await off.startRendering()).getChannelData(0).slice();
+}
+function tidy(s) { // trim silence at both ends, normalise volume
+  let peak = 0; for (const x of s) peak = Math.max(peak, Math.abs(x));
+  if (peak < 1e-4) return s;
+  const th = peak * 0.06; let a = 0, b = s.length - 1;
+  while (a < b && Math.abs(s[a]) < th) a++;
+  while (b > a && Math.abs(s[b]) < th) b--;
+  const pad = RATE * 0.12; a = Math.max(0, a - pad); b = Math.min(s.length, b + pad);
+  const out = s.slice(a, b), g = 0.9 / peak;
+  for (let i = 0; i < out.length; i++) out[i] *= g;
+  return out;
+}
+const rev = s => s.slice().reverse();
+const toPCM = s => { const o = new Int16Array(s.length); for (let i = 0; i < s.length; i++) o[i] = Math.max(-1, Math.min(1, s[i])) * 32767; return o.buffer; };
+const fromPCM = b => { if (!(b instanceof ArrayBuffer)) b = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); const i16 = new Int16Array(b), o = new Float32Array(i16.length); for (let i = 0; i < i16.length; i++) o[i] = i16[i] / 32767; return o; };
+
+async function blobToClip(key, blob) {
+  try {
+    const buf = await ac().decodeAudioData(await blob.arrayBuffer());
+    setClip(key, tidy(await toMono(buf)));
+  } catch (e) { setStatus("Couldn't read that audio. Try recording again."); }
+}
+function setClip(key, s) {
+  clips[key] = s;
+  if (key === 'original') clips.reversed = rev(s);
+  if (key === 'attempt') clips.attemptRev = rev(s);
+  render();
+}
+
+async function startRec(key) {
+  stopPlay();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { setStatus('Microphone blocked. Allow mic access for this site (or upload a voice note instead).'); return; }
+  const mr = new MediaRecorder(stream), parts = [];
+  mr.ondataavailable = e => e.data.size && parts.push(e.data);
+  const done = new Promise(r => mr.onstop = r);
+  mr.start();
+  rec = { mr, stream, key, parts, done, t0: Date.now() };
+  rec.timer = setInterval(() => {
+    const t = (Date.now() - rec.t0) / 1000, el = document.getElementById('rt');
+    if (el) el.textContent = `${t.toFixed(1)}s / ${MAXSEC}s`;
+    if (t >= MAXSEC) stopRec();
+  }, 100);
+  render();
+}
+async function stopRec() {
+  if (!rec) return;
+  const r = rec; rec = null; clearInterval(r.timer);
+  r.mr.stop(); await r.done; r.stream.getTracks().forEach(t => t.stop());
+  await blobToClip(r.key, new Blob(r.parts, { type: r.mr.mimeType }));
+}
+
+function stopPlay() { if (playing) { try { playing.src.stop(); } catch {} playing = null; } }
+function play(key) {
+  const s = clips[key]; if (!s) return;
+  const was = playing?.key; stopPlay();
+  if (was === key) { drawAll(); return; }
+  const c = ac(); c.resume();
+  const b = c.createBuffer(1, s.length, RATE); b.copyToChannel(s, 0);
+  const src = c.createBufferSource(); src.buffer = b; src.connect(c.destination);
+  playing = { key, src, t0: c.currentTime, dur: b.duration };
+  src.onended = () => { if (playing?.src === src) playing = null; drawAll(); };
+  src.start();
+  const loop = () => { if (playing?.src === src) { draw(key); requestAnimationFrame(loop); } };
+  loop();
+}
+function draw(key) {
+  const cv = document.querySelector(`canvas[data-k="${key}"]`); if (!cv) return;
+  const s = clips[key], w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
+  const g = cv.getContext('2d'), cs = getComputedStyle(document.body);
+  const bars = Math.max(20, Math.floor(w / (5 * devicePixelRatio))), step = s.length / bars;
+  const prog = playing?.key === key ? (ac().currentTime - playing.t0) / playing.dur : -1;
+  for (let i = 0; i < bars; i++) {
+    let m = 0; for (let j = Math.floor(i * step); j < (i + 1) * step && j < s.length; j += 8) m = Math.max(m, Math.abs(s[j]));
+    const bh = Math.max(2, m * h * 0.9);
+    g.fillStyle = i / bars < prog ? '#ff4f3a' : cs.color;
+    g.fillRect(i * w / bars, (h - bh) / 2, w / bars * 0.6, bh);
+  }
+  const btn = document.querySelector(`button[data-play="${key}"]`);
+  if (btn) btn.textContent = playing?.key === key ? '■' : '▶';
+}
+const drawAll = () => Object.keys(clips).forEach(draw);
+
+/* ---------- scoring ---------- */
+// the speaker judges the spoken guess: points go to the guesser
+const PTS = { got: [10, 'Got it!'], close: [5, 'So close!'], nope: [0, 'Nope!'] };
+
+/* ---------- networking ---------- */
+const ICE = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }, { urls: 'stun:stun.cloudflare.com:3478' }] } };
+const newCode = () => Array.from({ length: 5 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 31)]).join('');
+const pid = c => 'backwords-v1-' + c;
+
+function hostRoom() {
+  S.host = true; S.code = newCode(); S.view = 'waiting'; S.status = 'Opening room…'; render();
+  const peer = S.peer = new Peer(pid(S.code), ICE);
+  peer.on('open', () => setStatus(''));
+  peer.on('connection', c => { if (S.conn) S.conn.close(); wire(c); });
+  peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); hostRoom(); } else setStatus('Connection problem: ' + e.type); });
+  peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
+}
+function joinRoom() {
+  S.host = false; S.code = S.joinCode; S.view = 'joining'; S.status = 'Looking for the room…'; render();
+  const peer = S.peer = new Peer(ICE);
+  peer.on('open', () => wire(peer.connect(pid(S.code), { reliable: true })));
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') { S.view = 'lobby'; setStatus(`No room called ${S.code}. Check the code, or ask your partner to create a new one.`); }
+    else setStatus('Connection problem: ' + e.type);
+  });
+}
+function wire(c) {
+  S.conn = c;
+  c.on('open', () => {
+    setStatus('');
+    if (S.host) send({ t: 'hello', name: S.name, me: S.them, them: S.me, round: S.round, youSpeak: !S.iSpeak });
+    else send({ t: 'hello', name: S.name });
+  });
+  c.on('data', onMsg);
+  c.on('close', () => { if (S.conn === c) { S.conn = null; setStatus(`${S.themName} disconnected. ${S.host ? 'They can rejoin with the same link.' : 'Reload the page and rejoin with the same code.'}`); } });
+  c.on('error', () => setStatus('Lost the connection.'));
+}
+const send = m => S.conn?.open && S.conn.send(m);
+
+function onMsg(m) {
+  if (m.t === 'hello') {
+    S.themName = m.name || 'Partner';
+    if (!S.host) { S.me = m.me; S.them = m.them; S.round = m.round; S.iSpeak = m.youSpeak; }
+    startRound(); return;
+  }
+  if (m.t === 'clip') { clips.reversed = fromPCM(m.pcm); S.phase = 'listen'; render(); return; }
+  if (m.t === 'copy') { S.phase = 'judge'; setClip('attempt', fromPCM(m.pcm)); return; }
+  if (m.t === 'reveal') { S.verdict = PTS[m.v] ? m.v : 'nope'; S.me += PTS[S.verdict][0]; S.phase = 'reveal'; setClip('original', fromPCM(m.pcm)); return; }
+  if (m.t === 'next') nextRound(false);
+}
+
+/* ---------- game flow ---------- */
+function startRound() {
+  for (const k in clips) delete clips[k];
+  S.verdict = null;
+  S.view = 'game'; S.phase = S.iSpeak ? 'record' : 'wait'; render();
+}
+function nextRound(tell) {
+  if (tell) send({ t: 'next' });
+  if (!S.solo) S.iSpeak = !S.iSpeak;
+  S.round++; startRound();
+}
+function sendClip() {
+  stopPlay();
+  if (S.solo) { S.phase = 'listen'; render(); return; }
+  send({ t: 'clip', pcm: toPCM(clips.reversed) }); S.phase = 'sent'; render();
+}
+function sendCopy() {
+  stopPlay();
+  if (S.solo) { S.phase = 'reveal'; render(); return; }
+  send({ t: 'copy', pcm: toPCM(clips.attempt) }); S.phase = 'guessed'; render();
+}
+function judge(v) {
+  stopPlay();
+  S.verdict = v; S.them += PTS[v][0];
+  send({ t: 'reveal', pcm: toPCM(clips.original), v });
+  S.phase = 'reveal'; render();
+}
+
+/* ---------- UI ---------- */
+const clipUI = (key, label) => clips[key] ? `<div class="clip"><button data-play="${key}" aria-label="Play ${esc(label)}">▶</button><canvas data-k="${key}"></canvas><span class="lbl">${esc(label)}</span></div>` : '';
+const recUI = (key, label) => rec
+  ? `<div class="row"><button class="rec on" data-act="stop">■ Stop</button><span id="rt">0.0s / ${MAXSEC}s</span></div>`
+  : `<div class="row"><button class="rec" data-act="rec" data-k="${key}">● ${clips[key] ? 'Record again' : label}</button><button class="link" data-act="pick" data-k="${key}">or upload a voice note</button></div>`;
+const setStatus = s => { S.status = s; const el = document.getElementById('status'); if (el) el.textContent = s; };
+
+function scoreboard() {
+  return `<div class="card score">
+    <div><div class="who">${esc(S.name || 'You')}</div><div class="n">${S.me}</div></div>
+    <div class="mut">Round ${S.round}</div>
+    <div>${S.solo ? '<div class="who">Solo practice</div>' : `<div class="who">${esc(S.themName)}</div><div class="n">${S.them}</div>`}</div>
+  </div>`;
+}
+
+const views = {
+  lobby: () => `<section class="card">
+      <h2>Play together, from anywhere</h2>
+      <p>Get on a call. One of you secretly records a phrase, in any language. The other only hears it <b>backwards</b>, copies those weird sounds, then flips their copy back to figure out what was said.</p>
+      <div class="steps">
+        <div><b>1 · Say it</b>Secretly record a short phrase.</div>
+        <div><b>2 · Flip it</b>Your partner hears it reversed.</div>
+        <div><b>3 · Copy it</b>They mimic the reversed sounds.</div>
+        <div><b>4 · Flip back</b>Their copy, reversed, sounds almost normal. They say their guess out loud!</div>
+      </div>
+      <h3>Your name</h3>
+      <input type="text" id="name" maxlength="24" placeholder="Your name" value="${esc(S.name)}">
+      <div class="grid" style="margin-top:16px">
+        <div><h3>Start a room</h3><p class="mut small">You'll get a code and a link to send.</p><button class="go" data-act="host">Create room</button></div>
+        <div><h3>Join a room</h3><div class="row"><input type="text" id="join" maxlength="5" placeholder="CODE" value="${esc(S.joinCode)}" style="text-transform:uppercase"><button class="alt" data-act="join">Join</button></div></div>
+      </div>
+      <p class="small" style="margin-top:16px"><button class="link" data-act="solo">Or practise on your own first</button></p>
+      <div class="status" id="status">${esc(S.status)}</div>
+    </section>`,
+  waiting: () => {
+    const link = location.origin + location.pathname + '?room=' + S.code;
+    return `<section class="card"><h2>Room ready</h2>
+      <p>Send this link (or just the code) to your partner:</p>
+      <div class="code">${esc(S.code)}</div>
+      <div class="row"><input type="text" readonly value="${esc(link)}" id="link"><button class="go" data-act="copy">Copy link</button></div>
+      <p class="mut dots" style="margin-top:14px">Waiting for them to join</p>
+      <p class="small mut">Keep this tab open. The game starts as soon as they're in.</p>
+      <div class="status" id="status">${esc(S.status)}</div></section>`;
+  },
+  joining: () => `<section class="card"><h2>Joining ${esc(S.code)}</h2><p class="mut dots">Connecting</p><div class="status" id="status">${esc(S.status)}</div></section>`,
+  game: () => scoreboard() + `<section class="card">${phases[S.phase]()}<div class="status" id="status">${esc(S.status)}</div></section>`
+};
+
+const verdictUI = () => S.verdict ? `<div class="row"><span class="pct">+${PTS[S.verdict][0]}</span><span class="big">${PTS[S.verdict][1]}</span></div>` : '';
+const phases = {
+  record: () => `<h2>Your turn to speak</h2>
+    <p>${S.solo ? 'Record any phrase, then try to copy it backwards.' : `Say any phrase, in any language. ${esc(S.themName)} will only ever hear it <b>backwards</b>.`} Short phrases of 3 to 6 words work best.</p>
+    ${recUI('original', 'Record my phrase')}
+    ${clipUI('original', 'You, normal')}
+    ${clips.reversed ? `<p class="small mut">This is what ${S.solo ? 'you' : 'they'}'ll hear:</p>${clipUI('reversed', 'Backwards')}` : ''}
+    <div class="row" style="margin-top:16px"><button class="go" data-act="send" ${clips.original ? '' : 'disabled'}>${S.solo ? 'Now try to copy it →' : 'Send it backwards →'}</button></div>`,
+  wait: () => `<h2>${esc(S.themName)} is up</h2><p class="mut dots">They're recording a secret phrase</p><p class="small mut">You'll hear it backwards in a moment. No peeking!</p>`,
+  sent: () => `<h2>Sent!</h2><p class="mut dots">${esc(S.themName)} is copying the backwards sounds</p><p class="small mut">When they've said their guess out loud, you'll judge it here.</p>${clipUI('original', 'You, normal')}${clipUI('reversed', 'What they heard')}`,
+  listen: () => `<h2>Decode it</h2>
+    <h3>1. Listen to the backwards clip <span class="mut small">(as often as you like)</span></h3>
+    ${clipUI('reversed', 'Backwards')}
+    <h3>2. Copy those sounds exactly</h3>
+    <p class="small mut">Don't try to make sense of it, just mimic it syllable by syllable. Re-record as often as you like.</p>
+    ${recUI('attempt', 'Record my copy')}
+    ${clipUI('attempt', 'Your copy')}
+    ${clips.attemptRev ? `<h3>3. Hear your copy flipped back</h3>${clipUI('attemptRev', 'Flipped back')}
+    <h3>4. Say your guess out loud</h3><p class="small mut">${S.solo ? 'Then reveal the original.' : `Tell ${esc(S.themName)} on the call, then hand it over for judging.`}</p>` : ''}
+    <div class="row" style="margin-top:16px"><button class="go" data-act="done" ${clips.attempt ? '' : 'disabled'}>${S.solo ? 'Reveal the original' : "I've said my guess →"}</button></div>`,
+  guessed: () => `<h2>Guess is in</h2><p class="mut dots">${esc(S.themName)} is judging it</p><p class="small mut">They're hearing your copy flipped back right now.</p>`,
+  judge: () => `<h2>How did ${esc(S.themName)} do?</h2>
+    <p>Here's their copy flipped back. Compare it with what you said, and with their spoken guess.</p>
+    ${clipUI('attemptRev', 'Their copy, flipped back')}${clipUI('original', 'You, normal')}
+    <div class="row" style="margin-top:16px"><button class="go" data-act="v" data-k="got">Got it! +10</button><button class="alt" data-act="v" data-k="close">Close +5</button><button data-act="v" data-k="nope">Nope +0</button></div>`,
+  reveal: () => `<h2>The reveal</h2>
+    ${verdictUI()}
+    <h3>Play it all back</h3>
+    ${clipUI('original', 'Original')}${clipUI('reversed', 'Backwards')}${clipUI('attempt', 'The copy')}${clipUI('attemptRev', 'Copy, flipped back')}
+    <div class="row" style="margin-top:16px"><button class="go" data-act="next">${S.solo ? 'Another one' : (S.iSpeak ? `${esc(S.themName)}'s turn to speak →` : 'My turn to speak →')}</button></div>`
+};
+
+function render() {
+  app.innerHTML = views[S.view]();
+  requestAnimationFrame(drawAll);
+}
+
+app.addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'name') { S.name = t.value.trim(); try { localStorage.setItem('backwords', JSON.stringify({ name: S.name })); } catch {} }
+  if (t.id === 'join') S.joinCode = t.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+});
+app.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'join') act('join');
+});
+app.addEventListener('click', e => {
+  const p = e.target.closest('[data-play]'); if (p) { play(p.dataset.play); return; }
+  const b = e.target.closest('[data-act]'); if (b) act(b.dataset.act, b.dataset.k);
+});
+function act(a, k) {
+  if ((a === 'host' || a === 'join' || a === 'solo') && !S.name) { setStatus('Type your name first.'); document.getElementById('name')?.focus(); return; }
+  if (a === 'host') hostRoom();
+  if (a === 'join') { if (S.joinCode.length < 5) { setStatus('Enter the 5-letter room code.'); return; } joinRoom(); }
+  if (a === 'solo') { S.solo = true; startRound(); }
+  if (a === 'copy') { const l = document.getElementById('link'); l.select(); navigator.clipboard?.writeText(l.value).then(() => setStatus('Link copied! Send it on WhatsApp.'), () => setStatus('Select the link and copy it.')); }
+  if (a === 'rec') startRec(k);
+  if (a === 'stop') stopRec();
+  if (a === 'pick') { pickKey = k; fileIn.value = ''; fileIn.click(); }
+  if (a === 'send') sendClip();
+  if (a === 'done') sendCopy();
+  if (a === 'v') judge(k);
+  if (a === 'next') nextRound(true);
+}
+fileIn.addEventListener('change', () => { const f = fileIn.files[0]; if (f && pickKey) blobToClip(pickKey, f); });
+addEventListener('resize', drawAll);
+window.__bw = { S, clips, setClip }; // handy for debugging
+
+render();
+}
+</script>
+</body>
+</html>
